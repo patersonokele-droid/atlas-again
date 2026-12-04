@@ -1,5 +1,10 @@
-// Vercel's Express adapter discovers this root entry point.
-// API credentials remain server-side and are read by server/index.js at request time.
-import app from './server/index.js';
+
+import express from 'express';
+import serverApp from './server/index.js';
+
+const app = express();
+
+// Mount the existing Express backend and all its API routes.
+app.use(serverApp);
 
 export default app;
