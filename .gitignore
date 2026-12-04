@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-server/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Generated source archive (created automatically by predev/prebuild)
+public/downloads/*.zip
+
+# Generated Vite production output (Vercel serves this from public/)
+/public/index.html
+/public/assets/
