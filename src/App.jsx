@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownRight, ArrowLeftRight, ArrowRight, ArrowUpRight, Bookmark, Check, Cloud, Compass, Globe2, Heart, MapPin, Menu, Search, Settings2, ShieldCheck, Sun, Wind, X, } from 'lucide-react';
 const IMAGE = {
     hero: '/manus-storage/async-images/LALPyPNgdSD5raoZO3977P/image-1.webp',
@@ -50,6 +50,8 @@ function App() {
     const [query, setQuery] = useState('');
     const [region, setRegion] = useState('All places');
     const [countryLimit, setCountryLimit] = useState(6);
+    const [countryImages, setCountryImages] = useState({});
+    const requestedCountryImages = useRef(new Set());
     const [activeCountry, setActiveCountry] = useState(null);
     const [weatherCity, setWeatherCity] = useState('Lisbon');
     const [weatherInput, setWeatherInput] = useState('');
@@ -190,6 +192,32 @@ function App() {
             && (region === 'All places' || country.region === region));
     }, [countryMatches, countries, placeLookup, query, region]);
     const visibleCountries = filteredCountries.slice(0, countryLimit);
+    useEffect(() => {
+    visibleCountries.forEach((country) => {
+        const countryName = country.name.common;
+
+        if (requestedCountryImages.current.has(countryName)) {
+            return;
+        }
+
+        requestedCountryImages.current.add(countryName);
+
+        api(`/api/country-image?country=${encodeURIComponent(countryName)}`)
+            .then((result) => {
+                setCountryImages((current) => ({
+                    ...current,
+                    [countryName]: result,
+                }));
+            })
+            .catch(() => {
+                // Keep the existing country image or placeholder.
+                setCountryImages((current) => ({
+                    ...current,
+                    [countryName]: null,
+                }));
+            });
+    });
+}, [visibleCountries]);
     useEffect(() => { setCountryLimit(6); }, [query, region]);
     const currencyList = useMemo(() => {
         const found = new Set(currencyCodes);
@@ -394,9 +422,45 @@ function App() {
           </div>}
         </>}
         <div className="country-grid">{visibleCountries.map((country, index) => <article className="country-card" key={country.cca3} style={{ animationDelay: `${index % 6 * 45}ms` }}>
-          <button className="country-cover" onClick={() => openCountry(country)} aria-label={`View ${country.name.common}`}><span className="flag-pill"><img src={country.flags.png} alt={country.flags.alt || `${country.name.common} flag`}/></span><span className="country-region">{country.region || country.continents?.[0]}</span>{COUNTRY_CARD_IMAGES[country.name.common] ? <img className="country-image" src={COUNTRY_CARD_IMAGES[country.name.common]} alt="" loading="lazy"/> : <span className={`country-placeholder region-${country.region.toLowerCase()}`}><Globe2 size={34}/></span>}<span className="country-cover-shade"/><span className="country-name-overlay">{country.name.common}</span><span className="country-open"><ArrowUpRight size={16}/></span></button>
+          <button className="country-cover" onClick={() => openCountry(country)} aria-label={`View ${country.name.common}`}><span className="flag-pill"><img src={country.flags.png} alt={country.flags.alt || `${country.name.common} flag`}/></span><span className="country-region">{country.region || country.continents?.[0]}</span>{(
+    countryImages[country.name.common]?.imageUrl ||
+    COUNTRY_CARD_IMAGES[country.name.common]
+) ? (
+    <img
+        className="country-image"
+        src={
+            countryImages[country.name.common]?.imageUrl ||
+            COUNTRY_CARD_IMAGES[country.name.common]
+        }
+        alt={`${country.name.common} travel scenery`}
+        loading="lazy"
+    />
+) : (
+    <span className={`country-placeholder region-${(country.region || 'other').toLowerCase()}`}>
+        <Globe2 size={34}/>
+    </span>
+)}<span className="country-cover-shade"/><span className="country-name-overlay">{country.name.common}</span><span className="country-open"><ArrowUpRight size={16}/></span></button>
           <div className="country-meta"><div><span className="meta-kicker">CAPITAL</span><strong>{country.capital?.[0] || '—'}</strong></div><div><span className="meta-kicker">{country.population ? 'POPULATION' : 'AREA'}</span><strong>{country.population ? formatNumber(country.population) : country.area ? `${formatNumber(country.area)} km²` : '—'}</strong></div><button className={`save-button ${saved.includes(country.name.common) ? 'is-saved' : ''}`} onClick={() => toggleSaved(country.name.common)} aria-label={saved.includes(country.name.common) ? `Remove ${country.name.common} from saved` : `Save ${country.name.common}`}><Bookmark size={17} fill={saved.includes(country.name.common) ? 'currentColor' : 'none'}/></button></div>
-        </article>)}</div>
+        {countryImages[country.name.common]?.photographer && (
+    <div className="country-photo-credit">
+        Photo by{' '}
+        <a
+            href={countryImages[country.name.common].photographerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            {countryImages[country.name.common].photographer}
+        </a>
+        {' '}on{' '}
+        <a
+            href={countryImages[country.name.common].unsplashUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            Unsplash
+        </a>
+    </div>
+)}</article>)}</div>
         {filteredCountries.length === 0 && <div className="empty-state"><Globe2 size={23}/><strong>{placeLookup.loading ? 'Looking up this location…' : 'No place by that name yet.'}</strong><span>{placeLookup.loading ? 'Finding a city or locality and its country.' : placeLookup.notice || 'Try another search or explore a different region.'}</span></div>}
         <div className="country-footer">{countryLimit < filteredCountries.length && <button className="load-more" onClick={() => setCountryLimit((current) => current + 6)}>Explore more <ArrowDownRight size={14}/></button>}</div>
       </section>
@@ -445,7 +509,41 @@ function App() {
 
     <footer className="footer section-wrap"><Logo /><span>A thoughtful little atlas for the faraway & the near.</span><span>© {new Date().getFullYear()} Atlas & Elsewhere</span></footer>
 
-    {activeCountry && <div className="modal-scrim" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setActiveCountry(null)}><section className="country-modal" role="dialog" aria-modal="true" aria-labelledby="country-title"><button className="modal-close" onClick={() => setActiveCountry(null)} aria-label="Close details"><X size={19}/></button><div className="detail-cover">{COUNTRY_CARD_IMAGES[activeCountry.name.common] ? <img src={COUNTRY_CARD_IMAGES[activeCountry.name.common]} alt=""/> : <div className={`detail-placeholder region-${activeCountry.region.toLowerCase()}`}><Globe2 size={40}/></div>}<div /><img className="detail-flag" src={activeCountry.flags.png} alt={activeCountry.flags.alt || `${activeCountry.name.common} flag`}/></div><div className="detail-body"><span className="eyebrow muted-eyebrow">{activeCountry.region} · {activeCountry.subregion}</span><h2 id="country-title">{activeCountry.name.common}</h2><p className="official-name">{activeCountry.name.official}</p><div className="detail-stats"><div><span>CAPITAL</span><strong>{activeCountry.capital?.join(', ') || '—'}</strong></div><div><span>POPULATION</span><strong>{activeCountry.population ? formatNumber(activeCountry.population) : 'Not in offline data'}</strong></div><div><span>AREA</span><strong>{activeCountry.area ? `${formatNumber(activeCountry.area)} km²` : '—'}</strong></div><div><span>TIME ZONES</span><strong>{activeCountry.timezones?.[0] || '—'}</strong></div><div><span>LANGUAGES</span><strong>{Object.values(activeCountry.languages || {}).slice(0, 3).join(', ') || '—'}</strong></div><div><span>CURRENCY</span><strong>{Object.entries(activeCountry.currencies || {}).map(([code, c]) => `${c.name} (${code})`).join(', ') || '—'}</strong></div></div><div className="detail-actions"><button className="button button-dark" onClick={() => { setWeatherInput(activeCountry.capital?.[0] || ''); setWeatherCity(activeCountry.capital?.[0] || weatherCity); setActiveCountry(null); document.getElementById('weather')?.scrollIntoView({ behavior: 'smooth' }); }}>Check local weather <ArrowRight size={15}/></button>{activeCountry.maps?.googleMaps && <a className="text-link" href={activeCountry.maps.googleMaps} target="_blank" rel="noreferrer">Open map <ArrowUpRight size={14}/></a>}</div></div></section></div>}
+    {activeCountry && <div className="modal-scrim" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setActiveCountry(null)}><section className="country-modal" role="dialog" aria-modal="true" aria-labelledby="country-title"><button className="modal-close" onClick={() => setActiveCountry(null)} aria-label="Close details"><X size={19}/></button><div className="detail-cover">{(
+    countryImages[activeCountry.name.common]?.imageUrl ||
+    COUNTRY_CARD_IMAGES[activeCountry.name.common]
+) ? (
+    <img
+        src={
+            countryImages[activeCountry.name.common]?.imageUrl ||
+            COUNTRY_CARD_IMAGES[activeCountry.name.common]
+        }
+        alt={`${activeCountry.name.common} scenery`}
+    />
+) : (
+    <div className={`detail-placeholder region-${(activeCountry.region || 'other').toLowerCase()}`}>
+        <Globe2 size={40}/>
+    </div>
+)}<div /><img className="detail-flag" src={activeCountry.flags.png} alt={activeCountry.flags.alt || `${activeCountry.name.common} flag`}/></div><div className="detail-body"><span className="eyebrow muted-eyebrow">{activeCountry.region} · {activeCountry.subregion}</span><h2 id="country-title">{activeCountry.name.common}</h2><p className="official-name">{activeCountry.name.official}</p>{countryImages[activeCountry.name.common]?.photographer && (
+    <p className="country-photo-credit">
+        Photo by{' '}
+        <a
+            href={countryImages[activeCountry.name.common].photographerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            {countryImages[activeCountry.name.common].photographer}
+        </a>
+        {' '}on{' '}
+        <a
+            href={countryImages[activeCountry.name.common].unsplashUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            Unsplash
+        </a>
+    </p>
+)}<div className="detail-stats"><div><span>CAPITAL</span><strong>{activeCountry.capital?.join(', ') || '—'}</strong></div><div><span>POPULATION</span><strong>{activeCountry.population ? formatNumber(activeCountry.population) : 'Not in offline data'}</strong></div><div><span>AREA</span><strong>{activeCountry.area ? `${formatNumber(activeCountry.area)} km²` : '—'}</strong></div><div><span>TIME ZONES</span><strong>{activeCountry.timezones?.[0] || '—'}</strong></div><div><span>LANGUAGES</span><strong>{Object.values(activeCountry.languages || {}).slice(0, 3).join(', ') || '—'}</strong></div><div><span>CURRENCY</span><strong>{Object.entries(activeCountry.currencies || {}).map(([code, c]) => `${c.name} (${code})`).join(', ') || '—'}</strong></div></div><div className="detail-actions"><button className="button button-dark" onClick={() => { setWeatherInput(activeCountry.capital?.[0] || ''); setWeatherCity(activeCountry.capital?.[0] || weatherCity); setActiveCountry(null); document.getElementById('weather')?.scrollIntoView({ behavior: 'smooth' }); }}>Check local weather <ArrowRight size={15}/></button>{activeCountry.maps?.googleMaps && <a className="text-link" href={activeCountry.maps.googleMaps} target="_blank" rel="noreferrer">Open map <ArrowUpRight size={14}/></a>}</div></div></section></div>}
 
     {settingsOpen && <div className="modal-scrim" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setSettingsOpen(false)}><section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="settings-head"><div className="settings-badge"><Settings2 size={18}/></div><button className="modal-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings"><X size={19}/></button><span className="eyebrow muted-eyebrow">CONNECTIONS & PREFERENCES</span><h2 id="settings-title">Your travel toolkit.</h2><p>Provider credentials stay protected on the server and are never saved in this browser.</p></div><div className="settings-content">{!restCountriesConfigured && <><div className="credential-status"><span className="credential-icon"><Globe2 size={17}/></span><div><strong>Country information</strong><span>Live country details are not connected; the bundled country directory remains available.</span></div></div><p className="settings-explainer">Add <code>REST_COUNTRIES_API_KEY</code> in your hosting project settings. For local VS Code use, add it to your ignored <code>.env</code> file.</p></>}{!weatherConfigured && <div className="credential-status"><span className="credential-icon"><Cloud size={17}/></span><div><strong>Weather connection</strong><span>Add the weather key in project settings.</span></div></div>}{!weatherConfigured && !rapidApiConfigured && <div className="settings-divider"/>}{!rapidApiConfigured && <><div className="credential-status"><span className="credential-icon"><Globe2 size={17}/></span><div><strong>Hotel search</strong><span>Add the RapidAPI key in project settings.</span></div></div><p className="settings-explainer booking-settings-note">The hotel-search connection uses the configured Booking.com API host. Add <code>RAPIDAPI_KEY</code> in project settings. For local VS Code use, add it to your ignored <code>.env</code> file.</p><p className="settings-security"><ShieldCheck size={15}/> Keep the RapidAPI key on the server; do not paste it into the app.</p></>}</div><div className="settings-footer"><button className="button button-dark" onClick={() => setSettingsOpen(false)}>Done <Check size={15}/></button></div></section></div>}
   </div>;

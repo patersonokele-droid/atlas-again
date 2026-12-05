@@ -164,3 +164,20 @@ button {
     background: #f4f2e9;
   }
 }
+
+.country-photo-credit {
+    padding: 5px 12px 10px;
+    font-size: 10px;
+    line-height: 1.5;
+    color: #888;
+}
+
+.country-photo-credit a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.country-photo-credit a:hover {
+    color: #c49a64;
+}

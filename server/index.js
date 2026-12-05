@@ -29,8 +29,127 @@ app.get('/api/status', (_req, res) => {
         weatherConfigured: Boolean(process.env.OPENWEATHER_API_KEY?.trim()),
         rapidApiConfigured: Boolean(process.env.RAPIDAPI_KEY?.trim()),
         restCountriesConfigured: Boolean(process.env.REST_COUNTRIES_API_KEY?.trim()),
+        unsplashConfigured: Boolean(process.env.UNSPLASH_ACCESS_KEY?.trim()),
     };
+
     return res.setHeader('Cache-Control', 'no-store').json(integrations);
+});
+
+// Unsplash country photography
+const unsplashCache = new Map();
+
+app.get('/api/country-image', async (req, res) => {
+    const country = String(req.query.country || '').trim();
+
+    if (!country || country.length > 100) {
+        return res.status(400).json({
+            error: 'Enter a valid country name.',
+        });
+    }
+
+    const accessKey = process.env.UNSPLASH_ACCESS_KEY?.trim();
+
+    if (!accessKey) {
+        return res.status(503).json({
+            error: 'Country photography is not configured.',
+        });
+    }
+
+    const cacheKey = country.toLowerCase();
+    const cached = unsplashCache.get(cacheKey);
+
+    if (cached && Date.now() < cached.expiresAt) {
+        res.setHeader(
+            'Cache-Control',
+            'public, s-maxage=86400, stale-while-revalidate=604800'
+        );
+
+        return res.json(cached.data);
+    }
+
+    try {
+        const url = new URL('https://api.unsplash.com/search/photos');
+
+        url.searchParams.set(
+            'query',
+            `${country} travel landscape landmarks`
+        );
+        url.searchParams.set('per_page', '1');
+        url.searchParams.set('orientation', 'landscape');
+        url.searchParams.set('content_filter', 'high');
+
+        const response = await fetch(url, {
+            headers: {
+                Authorization: `Client-ID ${accessKey}`,
+                'Accept-Version': 'v1',
+            },
+            signal: AbortSignal.timeout(10000),
+        });
+
+        const body = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            console.error('Unsplash response:', response.status);
+
+            return res.status(502).json({
+                error: 'Unsplash image search is temporarily unavailable.',
+            });
+        }
+
+        const photo = body?.results?.[0];
+
+        if (!photo?.urls?.regular) {
+            return res.status(404).json({
+                error: 'No photograph was found for this country.',
+            });
+        }
+
+        function addAttribution(urlValue) {
+            const attributionUrl = new URL(urlValue);
+
+            attributionUrl.searchParams.set(
+                'utm_source',
+                'atlas_and_elsewhere'
+            );
+
+            attributionUrl.searchParams.set(
+                'utm_medium',
+                'referral'
+            );
+
+            return attributionUrl.toString();
+        }
+
+        const result = {
+            imageUrl: photo.urls.regular,
+            photographer: photo.user?.name || 'Unsplash photographer',
+            photographerUrl: addAttribution(
+                photo.user?.links?.html || 'https://unsplash.com'
+            ),
+            photoUrl: addAttribution(
+                photo.links?.html || 'https://unsplash.com'
+            ),
+            unsplashUrl: addAttribution('https://unsplash.com'),
+        };
+
+        unsplashCache.set(cacheKey, {
+            data: result,
+            expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        });
+
+        res.setHeader(
+            'Cache-Control',
+            'public, s-maxage=86400, stale-while-revalidate=604800'
+        );
+
+        return res.json(result);
+    } catch (error) {
+        console.error('Unsplash error:', error.message);
+
+        return res.status(502).json({
+            error: 'Unable to retrieve a country photograph.',
+        });
+    }
 });
 let restCountriesCache = { expiresAt: 0, records: null };
 function normalizeRestCountry(record) {
